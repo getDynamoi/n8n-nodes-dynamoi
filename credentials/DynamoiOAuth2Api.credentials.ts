@@ -26,7 +26,7 @@ export class DynamoiOAuth2Api implements ICredentialType {
 			displayName: 'Server URL',
 			name: 'serverUrl',
 			type: 'hidden',
-			default: 'https://dynamoi.com/api/v1',
+			default: 'https://dynamoi.com/api/v1/smart-links',
 		},
 	];
 

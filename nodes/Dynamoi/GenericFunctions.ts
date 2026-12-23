@@ -36,6 +36,11 @@ export async function request(
 				context.getNode(),
 				'Create and connect a new Dynamoi OAuth2 API credential for REST, then select it in this workflow',
 			);
+		if (apiError.httpCode === '404' && path.endsWith('/spotify-release'))
+			throw new NodeOperationError(
+				context.getNode(),
+				'Check the artist and Spotify URL. If the release is missing, add it at https://dynamoi.com/dashboard and retry once it appears in the catalog.',
+			);
 		throw apiError;
 	}
 }
@@ -88,10 +93,15 @@ export async function refreshCatalog(
 		const matches = (await list(context, { path: '/artists' }, 'artists')).filter(
 			(artist) => artist.spotifyArtistId === spotifyId,
 		);
-		if (matches.length !== 1)
+		if (matches.length === 0)
 			throw new NodeOperationError(
 				context.getNode(),
-				'Connect the artist in Dynamoi or select the matching existing artist ID',
+				'Connect this Spotify artist at https://dynamoi.com/dashboard and retry once the catalog is available.',
+			);
+		if (matches.length > 1)
+			throw new NodeOperationError(
+				context.getNode(),
+				'Multiple artists match this Spotify profile. Set Artist ID in Options.',
 			);
 		artistId = resourceId(context, matches[0].id);
 	}

@@ -22,7 +22,7 @@ The node signs in with OAuth2. There is no API key to copy.
 
 n8n registers itself with Dynamoi automatically (OAuth dynamic client registration with PKCE), so there is nothing to configure on either side. You need a Dynamoi account and at least one artist in it.
 
-n8n Cloud and self-hosted instances served over HTTPS or on localhost can connect. Dynamoi rejects plain-HTTP callbacks on other hosts. The consent screen shows "n8n (unverified)" because each n8n instance registers itself; check the redirect address before you approve.
+n8n Cloud and self-hosted instances served over HTTPS or on localhost can connect. Dynamoi rejects plain-HTTP callbacks on other hosts. Check that the return address on the consent screen belongs to your n8n instance before approving.
 
 The node requests read access and permission to write Smart Links. It can read campaign delivery and aggregate audience reports. It cannot launch a campaign, change a budget or start checkout.
 
@@ -65,7 +65,7 @@ The node can be used as a tool by n8n's AI Agent. Add it from the agent's **Tool
 
 ## Compatibility
 
-The node uses [Dynamoi REST v1](https://dynamoi.com/api/v1/openapi.json) and has no runtime dependencies. Connect the artist in Dynamoi before running the catalog operation. It processes the releases already indexed for that artist. It leaves unpublished links alone. Only share a URL when the link is public. If a request is interrupted or rate limited, wait before retrying the catalog. Each page confirms the release IDs from the preceding read and existing links are reused.
+The node uses [Dynamoi REST v1](https://dynamoi.com/api/v1/openapi.json) and has no runtime dependencies. Connect the Spotify artist in the [Dynamoi dashboard](https://dynamoi.com/dashboard) before running the catalog operation. If a release is missing there, add it in Dynamoi and rerun the workflow once it appears. Leave Artist ID empty to match a single connected Spotify profile automatically. It leaves unpublished links alone. Only share a URL when the link is public. If a request is interrupted or rate limited, wait before retrying the catalog. Each page confirms the release IDs from the preceding read and existing links are reused.
 
 ## Support
 
