@@ -153,13 +153,14 @@ export const dynamoiProperties: INodeProperties[] = [
 			{
 				name: 'Create From Spotify Release',
 				value: 'createFromRelease',
-				description: 'Create a free Smart Link from a Spotify album, single or track link',
+				description: 'Create a free Smart Link for an indexed Spotify album, single or track',
 				action: 'Create a smart link from a release',
 			},
 			{
 				name: 'Create or Refresh for Spotify Artist',
 				value: 'createForArtist',
-				description: "Import an artist's catalog as Smart Links and return the artist page",
+				description:
+					'Create missing links for a connected artist’s indexed releases and return the live links',
 				action: 'Create or refresh smart links for an artist',
 			},
 			{
@@ -177,7 +178,8 @@ export const dynamoiProperties: INodeProperties[] = [
 			{
 				name: 'Update Description',
 				value: 'updateDescription',
-				description: "Change a Smart Link's public description. Changes the public Smart Link page.",
+				description:
+					"Change a Smart Link's public description. Changes the public Smart Link page.",
 				action: 'Update a smart link description',
 			},
 		],
@@ -260,7 +262,7 @@ export const dynamoiProperties: INodeProperties[] = [
 				type: 'string',
 				default: '',
 				description:
-					'Refresh the Smart Links of an artist already in your account. Leave empty to create your first artist from the Spotify profile.',
+					'Select an existing artist. Leave empty to match a connected artist by Spotify profile.',
 			},
 		],
 	},

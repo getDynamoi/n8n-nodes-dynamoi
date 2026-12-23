@@ -11,7 +11,7 @@
         -300
       ],
       "parameters": {
-        "content": "## How it works\nEvery morning the workflow asks Dynamoi to create or refresh Smart Links for your Spotify artist, keeps only links it has not posted before, and sends each new link to Discord.",
+        "content": "## How it works\nEvery morning the workflow creates missing links for indexed releases. It posts each live link to Discord once. The first run includes existing live links.",
         "width": 360,
         "height": 210
       }
@@ -26,7 +26,7 @@
         -300
       ],
       "parameters": {
-        "content": "## Setup\n1. Connect your Dynamoi account.\n2. Paste your Spotify artist URL in the Dynamoi node.\n3. Add a Discord webhook credential, or swap the last node for Slack.",
+        "content": "## Setup\n1. Connect your artist in Dynamoi and sign in from n8n.\n2. Paste your Spotify artist URL in the Dynamoi node.\n3. Add a Discord webhook credential, or swap the last node for Slack.",
         "width": 340,
         "height": 210
       }
@@ -41,7 +41,7 @@
         -300
       ],
       "parameters": {
-        "content": "## Requirements\n- A Dynamoi account\n- A Spotify artist URL\n- A Discord webhook",
+        "content": "## Requirements\n- A Dynamoi account\n- A connected Spotify artist URL\n- A Discord webhook",
         "width": 300,
         "height": 210
       }

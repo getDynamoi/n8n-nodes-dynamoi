@@ -72,7 +72,7 @@
         "promptType": "auto",
         "text": "={{ $json.chatInput }}",
         "options": {
-          "systemMessage": "You help a music artist or label manager with their Dynamoi account. Use the Dynamoi tools to find artists, create Smart Links from Spotify releases, and read Smart Link, audience and campaign results. Answer briefly and include the Smart Link URL whenever you create or find one."
+          "systemMessage": "You help a music artist or label manager with their Dynamoi account. Use the Dynamoi tools to find artists, create Smart Links from Spotify releases, and read Smart Link, audience and campaign results. Only share a Smart Link when isPublic is true and publicUrl is present. Otherwise explain its publication state. Never construct a URL."
         }
       }
     },
@@ -125,7 +125,7 @@
         },
         "spotifyUrl": "={{ $fromAI('spotifyUrl', 'Spotify album or track URL', 'string') }}",
         "descriptionType": "manual",
-        "toolDescription": "Create a Smart Link from a Spotify release URL for an artist. Use List Artists first for the artist ID."
+        "toolDescription": "Create a Smart Link from an indexed Spotify release URL for a connected artist. Use List Artists first for the artist ID."
       }
     },
     {

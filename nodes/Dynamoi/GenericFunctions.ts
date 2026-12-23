@@ -1,127 +1,125 @@
 import type {
 	IDataObject,
 	IExecuteFunctions,
-	IHttpRequestOptions,
 	ILoadOptionsFunctions,
 	JsonObject,
 } from 'n8n-workflow';
 import { NodeApiError, NodeOperationError } from 'n8n-workflow';
 
 type Context = IExecuteFunctions | ILoadOptionsFunctions;
+export type RestRequest = { path: string; query?: IDataObject; body?: IDataObject };
 
-interface McpToolResult {
-	content?: Array<{ type?: string; text?: string }>;
-	structuredContent?: unknown;
-	isError?: boolean;
-}
-
-interface McpResponse {
-	result?: McpToolResult;
-	error?: { code?: number; message?: string; data?: unknown };
-}
-
-interface ToolEnvelope {
-	status?: string;
-	data?: IDataObject;
-	message?: string;
-	kind?: string;
-}
-
-function isObject(value: unknown): value is IDataObject {
-	return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/** The endpoint answers with JSON, or with a single server-sent event when asked for a stream. */
-function parseResponseBody(body: unknown): McpResponse {
-	if (isObject(body)) return body as McpResponse;
-	if (typeof body !== 'string') return {};
-	const payload = body.includes('data:')
-		? body
-				.split('\n')
-				.filter((line) => line.startsWith('data:'))
-				.map((line) => line.slice(5).trim())
-				.join('')
-		: body;
-	try {
-		const parsed: unknown = JSON.parse(payload);
-		return isObject(parsed) ? (parsed as McpResponse) : {};
-	} catch {
-		return {};
+export function resourceId(context: Context, value: unknown): string {
+	if (typeof value !== 'string' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(value)) {
+		throw new NodeOperationError(context.getNode(), 'Select a Dynamoi resource or enter its ID');
 	}
+	return value;
 }
 
-function readEnvelope(result: McpToolResult): ToolEnvelope {
-	if (isObject(result.structuredContent)) return result.structuredContent as ToolEnvelope;
-	const text = result.content?.find((part) => part.type === 'text')?.text;
-	if (text) {
-		try {
-			const parsed: unknown = JSON.parse(text);
-			if (isObject(parsed)) return parsed as ToolEnvelope;
-		} catch {
-			// Plain-text errors fall through to the message below.
-		}
-	}
-	return { status: 'error', message: text };
-}
-
-/**
- * Calls one Dynamoi tool on the hosted MCP endpoint (JSON-RPC `tools/call`) and returns the
- * tool's `data` payload. Tool and protocol errors become node errors with Dynamoi's message.
- */
-export async function dynamoiTool(
-	this: Context,
-	tool: string,
-	args: IDataObject,
+export async function request(
+	context: Context,
+	{ path, query, body }: RestRequest,
 ): Promise<IDataObject> {
-	const credentials = await this.getCredentials('dynamoiOAuth2Api');
-	const options: IHttpRequestOptions = {
-		method: 'POST',
-		url: credentials.serverUrl as string,
-		headers: { Accept: 'application/json, text/event-stream' },
-		body: {
-			jsonrpc: '2.0',
-			id: 1,
-			method: 'tools/call',
-			params: { name: tool, arguments: args },
-		},
-		json: true,
-	};
-
-	let body: unknown;
 	try {
-		body = await this.helpers.httpRequestWithAuthentication.call(
-			this,
-			'dynamoiOAuth2Api',
-			options,
-		);
+		return await context.helpers.httpRequestWithAuthentication.call(context, 'dynamoiOAuth2Api', {
+			url: 'https://dynamoi.com/api/v1' + path,
+			method: body ? 'PUT' : 'GET',
+			json: true,
+			headers: { Accept: 'application/json' },
+			...(query ? { qs: query } : {}),
+			...(body ? { body } : {}),
+		});
 	} catch (error) {
-		throw new NodeApiError(this.getNode(), error as JsonObject);
+		const apiError = new NodeApiError(context.getNode(), error as JsonObject);
+		if (apiError.httpCode === '401')
+			throw new NodeOperationError(
+				context.getNode(),
+				'Create and connect a new Dynamoi OAuth2 API credential for REST, then select it in this workflow',
+			);
+		throw apiError;
 	}
+}
 
-	const response = parseResponseBody(body);
-	if (response.error) {
-		throw new NodeOperationError(
-			this.getNode(),
-			response.error.message ?? 'Dynamoi rejected the request',
-			{ description: response.error.code === undefined ? undefined : `Code ${response.error.code}` },
+export async function list(
+	context: Context,
+	options: RestRequest,
+	key: string,
+	limit = Infinity,
+): Promise<IDataObject[]> {
+	const rows: IDataObject[] = [];
+	const seen = new Set<string>();
+	let cursor: string | undefined;
+	do {
+		const page = await request(context, {
+			...options,
+			query: { ...options.query, ...(cursor ? { cursor } : {}) },
+		});
+		const items = page[key];
+		if (!Array.isArray(items))
+			throw new NodeOperationError(context.getNode(), 'Dynamoi returned an invalid list');
+		rows.push(...(items as IDataObject[]));
+		cursor = page.nextCursor as string | undefined;
+		if (cursor && seen.has(cursor))
+			throw new NodeOperationError(context.getNode(), 'Dynamoi repeated a page cursor');
+		if (cursor) seen.add(cursor);
+	} while (cursor && rows.length < limit);
+	return rows.slice(0, limit);
+}
+
+export function spotifyUrl(input: string): string {
+	return input
+		.trim()
+		.replace(/^spotify:(artist|track|album):([0-9a-zA-Z]{22})$/, 'https://open.spotify.com/$1/$2');
+}
+
+export async function refreshCatalog(
+	context: Context,
+	url: string,
+	selected: unknown,
+): Promise<IDataObject> {
+	const spotifyArtistUrl = spotifyUrl(url);
+	const spotifyId =
+		/^https:\/\/open\.spotify\.com\/(?:intl-[a-z-]+\/)?artist\/([a-zA-Z0-9]{22})\/?(?:[?#].*)?$/.exec(
+			spotifyArtistUrl,
+		)?.[1];
+	if (!spotifyId) throw new NodeOperationError(context.getNode(), 'Enter a Spotify artist URL');
+	let artistId = selected ? resourceId(context, selected) : undefined;
+	if (!artistId) {
+		const matches = (await list(context, { path: '/artists' }, 'artists')).filter(
+			(artist) => artist.spotifyArtistId === spotifyId,
 		);
+		if (matches.length !== 1)
+			throw new NodeOperationError(
+				context.getNode(),
+				'Connect the artist in Dynamoi or select the matching existing artist ID',
+			);
+		artistId = resourceId(context, matches[0].id);
 	}
-	if (!response.result) {
-		throw new NodeOperationError(this.getNode(), 'Dynamoi returned an empty response', {
-			description: 'The MCP endpoint did not send a tool result. Try again in a moment.',
+	const path = '/artists/' + artistId;
+	const smartLinks: IDataObject[] = [],
+		pending: IDataObject[] = [],
+		heldReleaseIds: string[] = [];
+	const seen = new Set<string>();
+	let cursor: string | undefined;
+	do {
+		const page = await request(context, {
+			path: path + '/releases',
+			query: cursor ? { cursor } : {},
 		});
-	}
-
-	const envelope = readEnvelope(response.result);
-	if (response.result.isError || envelope.status === 'error') {
-		throw new NodeOperationError(this.getNode(), envelope.message ?? 'Dynamoi returned an error', {
-			description: envelope.kind ? `Error type: ${envelope.kind}` : undefined,
+		const releaseIds = (page.releases as IDataObject[]).map((row) => resourceId(context, row.id));
+		const result = await request(context, {
+			path: path + '/spotify-catalog',
+			body: { spotifyArtistUrl, releaseIds, ...(cursor ? { cursor } : {}) },
 		});
-	}
-
-	const data = envelope.data ?? {};
-	if (envelope.status === 'partial_success') {
-		return { ...data, partialSuccess: true, message: envelope.message ?? null };
-	}
-	return data;
+		for (const link of result.smartLinks as IDataObject[]) {
+			if (link.isPublic === true && link.publicUrl) smartLinks.push(link);
+			else pending.push(link);
+		}
+		heldReleaseIds.push(...(result.heldReleaseIds as string[]));
+		cursor = result.nextCursor as string | undefined;
+		if (cursor && seen.has(cursor))
+			throw new NodeOperationError(context.getNode(), 'Dynamoi repeated the catalog cursor');
+		if (cursor) seen.add(cursor);
+	} while (cursor);
+	return { artistId, spotifyArtistUrl, smartLinks, pending, heldReleaseIds };
 }

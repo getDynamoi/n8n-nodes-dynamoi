@@ -18,13 +18,15 @@ The node signs in with OAuth2. There is no API key to copy.
 
 1. Add a **Dynamoi OAuth2 API** credential.
 2. Select **Connect**. Dynamoi opens in a browser tab.
-3. Sign in to your Dynamoi account and approve the connection. n8n shows "Account connected".
+3. Sign in to your Dynamoi account. Check the permissions before approving. Stop if the consent page requests more than read access, Smart Link edits and offline access. n8n shows "Account connected".
 
 n8n registers itself with Dynamoi automatically (OAuth dynamic client registration with PKCE), so there is nothing to configure on either side. You need a Dynamoi account and at least one artist in it.
 
 n8n Cloud and self-hosted instances served over HTTPS or on localhost can connect. Dynamoi rejects plain-HTTP callbacks on other hosts. The consent screen shows "n8n (unverified)" because each n8n instance registers itself; check the redirect address before you approve.
 
-The node connects to Dynamoi's restricted directory endpoint. Access granted there cannot launch campaigns, change budgets or start checkout, and the node only calls the actions listed under [Operations](#operations). Campaigns are created in the Dynamoi app, and the node reads them afterwards. The consent screen may also list distribution items that the node never uses.
+The node requests read access and permission to write Smart Links. It can read campaign delivery and aggregate audience reports. It cannot launch a campaign, change a budget or start checkout.
+
+**Upgrading from 0.1.1** — Create a new Dynamoi OAuth2 API credential, connect it, and select it in each workflow. The previous connection cannot authorize REST requests. Keep the old credential until you verify your workflows. To roll back, reinstall 0.1.1 and select the original credential.
 
 The connection stays active for up to seven days of inactivity. If no workflow uses the credential for 7 days, select **Reconnect**.
 
@@ -34,8 +36,8 @@ To revoke access, disconnect the credential in n8n or remove the connection in y
 
 | Resource | Operation | What it does |
 | --- | --- | --- |
-| Smart Link | Create From Spotify Release | Creates a Smart Link from a Spotify album or track URL. Returns the existing link if there is one. |
-| Smart Link | Create or Refresh for Spotify Artist | Creates Smart Links for an artist's Spotify catalog and refreshes the existing ones. Returns all of them. |
+| Smart Link | Create From Spotify Release | Finds an indexed album or the parent album of an indexed track. Returns the existing Smart Link or creates it. |
+| Smart Link | Create or Refresh for Spotify Artist | Matches an existing connected artist. Creates missing links for each page of indexed releases and returns live links in `smartLinks`. Other links appear in `pending`, with ineligible releases in `heldReleaseIds`. |
 | Smart Link | Get | Gets one Smart Link. Optionally includes its analytics for a date range. |
 | Smart Link | Get Many | Lists an artist's Smart Links, with optional search and published filters. |
 | Smart Link | Update Description | Sets or clears the description on a Smart Link. Changes the public Smart Link page. |
@@ -53,7 +55,7 @@ Import any of these from [`templates/`](./templates) with **Import from File** i
 
 | Template | What it does |
 | --- | --- |
-| [New Spotify releases to Smart Links](./templates/daily-new-release-smart-link.json) | Every morning, creates or refreshes your Smart Links from Spotify and posts each new one to Discord once. |
+| [New Spotify releases to Smart Links](./templates/daily-new-release-smart-link.json) | Every morning, checks your indexed releases for missing Smart Links and posts each new one to Discord once. |
 | [Daily results digest](./templates/daily-results-digest.json) | Every morning, collects Smart Link, campaign and click totals for the last seven days and posts them to Slack, with an optional Google Sheets log. |
 | [AI agent with Dynamoi tools](./templates/ai-agent-dynamoi-tools.json) | A chat agent that can find your artists, create Smart Links and answer questions about your results. |
 
@@ -63,11 +65,11 @@ The node can be used as a tool by n8n's AI Agent. Add it from the agent's **Tool
 
 ## Compatibility
 
-Tested with n8n 2.x. The node has no runtime dependencies. It talks to Dynamoi's hosted [MCP server](https://dynamoi.com/docs/mcp-server) at `https://dynamoi.com/mcp/directory`. That connection cannot launch campaigns, change budgets or start checkout.
+The node uses [Dynamoi REST v1](https://dynamoi.com/api/v1/openapi.json) and has no runtime dependencies. Connect the artist in Dynamoi before running the catalog operation. It processes the releases already indexed for that artist. It leaves unpublished links alone. Only share a URL when the link is public. If a request is interrupted or rate limited, wait before retrying the catalog. Each page confirms the release IDs from the preceding read and existing links are reused.
 
 ## Support
 
-Questions or problems: [support@dynamoi.com](mailto:support@dynamoi.com) or [open an issue](https://github.com/getDynamoi/n8n-nodes-dynamoi/issues). Dynamoi docs are at [dynamoi.com/docs/mcp-server](https://dynamoi.com/docs/mcp-server).
+Questions or problems: [support@dynamoi.com](mailto:support@dynamoi.com) or [open an issue](https://github.com/getDynamoi/n8n-nodes-dynamoi/issues).
 
 ## Development
 

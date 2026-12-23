@@ -10,7 +10,7 @@ import type {
 import { NodeApiError, NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
 
 import { dynamoiProperties } from './descriptions';
-import { dynamoiTool } from './GenericFunctions';
+import { list, request, resourceId, refreshCatalog, spotifyUrl } from './GenericFunctions';
 
 const LIST_KEYS: Record<string, string> = {
 	'artist.list': 'artists',
@@ -55,146 +55,108 @@ function dateRangeOf(
 	return { start: start.slice(0, 10), end: end.slice(0, 10) };
 }
 
-function buildRequest(
+async function executeOperation(
 	context: IExecuteFunctions,
 	resource: string,
 	operation: string,
 	index: number,
-): { tool: string; args: IDataObject } {
+): Promise<IDataObject[]> {
 	const param = (name: string, fallback: unknown = '') =>
-		context.getNodeParameter(name, index, fallback) as never;
+		context.getNodeParameter(name, index, fallback);
 	const options = param('options', {}) as IDataObject;
 	const filters = param('filters', {}) as IDataObject;
-	const key = `${resource}.${operation}`;
-
+	const key = resource + '.' + operation;
+	const artist = () => '/artists/' + resourceId(context, artistOf(context, index));
+	const link = () =>
+		'/smart-links/' + resourceId(context, locatorValue(context, 'playLinkId', index));
+	const limit = () => (param('returnAll', false) ? Infinity : Number(param('limit', 50)));
+	const dates = () => ({
+		...dateRangeOf(context, options, index),
+		...(options.granularity ? { granularity: options.granularity } : {}),
+	});
+	const analytics = () =>
+		options.includeAnalytics === true ? { includeAnalytics: 'true', ...dates() } : {};
 	switch (key) {
-		case 'smartLink.createFromRelease':
-			return {
-				tool: 'dynamoi_create_smart_link_from_spotify',
-				args: {
-					artistId: artistOf(context, index),
-					spotifyUrl: param('spotifyUrl'),
-					...(options.customDescription ? { customDescription: options.customDescription } : {}),
-				},
-			};
-		case 'smartLink.createForArtist':
-			return {
-				tool: 'dynamoi_create_smart_links_from_spotify_artist',
-				args: {
-					spotifyArtistUrl: param('spotifyArtistUrl'),
-					...(options.artistId ? { artistId: options.artistId } : {}),
-				},
-			};
-		case 'smartLink.get': {
-			const analytics = options.includeAnalytics === true;
-			const dateRange = analytics ? dateRangeOf(context, options, index) : undefined;
-			return {
-				tool: 'dynamoi_get_smart_link',
-				args: {
-					playLinkId: locatorValue(context, 'playLinkId', index),
-					...(analytics
-						? {
-								includeAnalytics: true,
-								...(dateRange ? { dateRange } : {}),
-								...(options.granularity ? { granularity: options.granularity } : {}),
-								...(options.includeBreakdowns ? { includeBreakdowns: true } : {}),
-							}
-						: {}),
-				},
-			};
-		}
-		case 'smartLink.list':
-			return {
-				tool: 'dynamoi_list_smart_links',
-				args: {
-					artistId: artistOf(context, index),
-					...(filters.query ? { query: filters.query } : {}),
-					...(filters.publishState ? { publishState: filters.publishState } : {}),
-				},
-			};
-		case 'smartLink.updateDescription':
-			return {
-				tool: 'dynamoi_update_smart_link_description',
-				args: {
-					playLinkId: locatorValue(context, 'playLinkId', index),
-					customDescription: param('customDescription') || null,
-				},
-			};
 		case 'artist.list':
-			return { tool: 'dynamoi_list_artists', args: {} };
-		case 'analytics.getArtist': {
-			const dateRange = dateRangeOf(context, options, index);
-			return {
-				tool: 'dynamoi_get_artist_analytics',
-				args: {
-					artistId: artistOf(context, index),
-					...(dateRange ? { dateRange } : {}),
-					...(options.granularity ? { granularity: options.granularity } : {}),
+			return list(context, { path: '/artist-profiles' }, LIST_KEYS[key], limit());
+		case 'smartLink.list':
+			return list(
+				context,
+				{
+					path: artist() + '/smart-links/search',
+					query: {
+						...(filters.query ? { query: filters.query } : {}),
+						...(filters.publishState ? { publishState: filters.publishState } : {}),
+					},
 				},
-			};
-		}
-		case 'analytics.getAudience':
-			return {
-				tool: 'dynamoi_get_audience_analytics',
-				args: { artistId: artistOf(context, index), range: param('range', '30d') },
-			};
+				LIST_KEYS[key],
+				limit(),
+			);
 		case 'campaign.list':
-			return {
-				tool: 'dynamoi_list_campaigns',
-				args: {
-					artistId: artistOf(context, index),
-					...(filters.campaignType ? { campaignType: filters.campaignType } : {}),
-					...(filters.status ? { status: filters.status } : {}),
+			return list(
+				context,
+				{
+					path: artist() + '/campaigns',
+					query: {
+						...(filters.campaignType ? { campaignType: filters.campaignType } : {}),
+						...(filters.status ? { status: filters.status } : {}),
+					},
 				},
-			};
-		case 'campaign.get': {
-			const analytics = options.includeAnalytics === true;
-			const dateRange = analytics ? dateRangeOf(context, options, index) : undefined;
-			return {
-				tool: 'dynamoi_get_campaign',
-				args: {
-					campaignId: locatorValue(context, 'campaignId', index),
-					...(analytics
-						? {
-								includeAnalytics: true,
-								...(dateRange ? { analyticsDateRange: dateRange } : {}),
-								...(options.granularity ? { analyticsGranularity: options.granularity } : {}),
-							}
-						: {}),
-				},
-			};
-		}
+				LIST_KEYS[key],
+				limit(),
+			);
+		case 'smartLink.createFromRelease':
+			return [
+				await request(context, {
+					path: artist() + '/spotify-release',
+					body: {
+						spotifyUrl: spotifyUrl(String(param('spotifyUrl'))),
+						...(options.customDescription ? { customDescription: options.customDescription } : {}),
+					},
+				}),
+			];
+		case 'smartLink.createForArtist':
+			return [await refreshCatalog(context, String(param('spotifyArtistUrl')), options.artistId)];
+		case 'smartLink.get':
+			return [
+				await request(context, {
+					path: link(),
+					query: {
+						...analytics(),
+						...(options.includeAnalytics && options.includeBreakdowns
+							? { includeBreakdowns: 'true' }
+							: {}),
+					},
+				}),
+			];
+		case 'smartLink.updateDescription':
+			return [
+				await request(context, {
+					path: link() + '/description',
+					body: { customDescription: String(param('customDescription') || '') || null },
+				}),
+			];
+		case 'analytics.getArtist':
+			return [await request(context, { path: artist() + '/analytics', query: dates() })];
+		case 'analytics.getAudience':
+			return [
+				await request(context, {
+					path: artist() + '/audience',
+					query: { range: String(param('range', '30d')) },
+				}),
+			];
+		case 'campaign.get':
+			return [
+				await request(context, {
+					path: '/campaigns/' + resourceId(context, locatorValue(context, 'campaignId', index)),
+					query: analytics(),
+				}),
+			];
 		default:
-			throw new NodeOperationError(context.getNode(), `Unsupported operation: ${key}`, {
+			throw new NodeOperationError(context.getNode(), 'Unsupported operation ' + key, {
 				itemIndex: index,
 			});
 	}
-}
-
-/** Runs a list tool, following Dynamoi's page cursor until the requested count is reached. */
-async function listAll(
-	context: IExecuteFunctions,
-	tool: string,
-	args: IDataObject,
-	listKey: string,
-	index: number,
-): Promise<IDataObject[]> {
-	const returnAll = context.getNodeParameter('returnAll', index, false) as boolean;
-	const limit = returnAll ? Infinity : (context.getNodeParameter('limit', index, 50) as number);
-	const rows: IDataObject[] = [];
-	let cursor: string | undefined;
-	do {
-		const page = await dynamoiTool.call(context, tool, {
-			...args,
-			limit: Math.min(50, limit - rows.length),
-			...(cursor ? { cursor } : {}),
-		});
-		rows.push(...((page[listKey] as IDataObject[] | undefined) ?? []));
-		const next = page.nextCursor as string | undefined;
-		if (!next || next === cursor) break;
-		cursor = next;
-	} while (rows.length < limit);
-	return rows.slice(0, limit);
 }
 
 export class Dynamoi implements INodeType {
@@ -221,9 +183,9 @@ export class Dynamoi implements INodeType {
 				filter?: string,
 				paginationToken?: string,
 			): Promise<INodeListSearchResult> {
-				const page = await dynamoiTool.call(this, 'dynamoi_list_artists', {
-					limit: 50,
-					...(paginationToken ? { cursor: paginationToken } : {}),
+				const page = await request(this, {
+					path: '/artist-profiles',
+					query: { ...(paginationToken ? { cursor: paginationToken } : {}) },
 				});
 				const needle = filter?.toLowerCase();
 				const results = ((page.artists as IDataObject[] | undefined) ?? [])
@@ -242,11 +204,12 @@ export class Dynamoi implements INodeType {
 			): Promise<INodeListSearchResult> {
 				const artistId = this.getCurrentNodeParameter('artistId', { extractValue: true }) as string;
 				if (!artistId) return { results: [] };
-				const page = await dynamoiTool.call(this, 'dynamoi_list_smart_links', {
-					artistId,
-					limit: 50,
-					...(filter ? { query: filter } : {}),
-					...(paginationToken ? { cursor: paginationToken } : {}),
+				const page = await request(this, {
+					path: '/artists/' + resourceId(this, artistId) + '/smart-links/search',
+					query: {
+						...(filter ? { query: filter } : {}),
+						...(paginationToken ? { cursor: paginationToken } : {}),
+					},
 				});
 				const results = ((page.smartLinks as IDataObject[] | undefined) ?? []).map((link) => ({
 					name: String(link.releaseTitle ?? link.id),
@@ -263,10 +226,9 @@ export class Dynamoi implements INodeType {
 				const artistId = this.getCurrentNodeParameter('artistId', { extractValue: true }) as string;
 				if (!artistId) return { results: [] };
 				const needle = filter?.toLowerCase();
-				const page = await dynamoiTool.call(this, 'dynamoi_list_campaigns', {
-					artistId,
-					limit: 50,
-					...(paginationToken ? { cursor: paginationToken } : {}),
+				const page = await request(this, {
+					path: '/artists/' + resourceId(this, artistId) + '/campaigns',
+					query: { ...(paginationToken ? { cursor: paginationToken } : {}) },
 				});
 				const results = ((page.campaigns as IDataObject[] | undefined) ?? [])
 					.map((campaign) => ({
@@ -287,11 +249,7 @@ export class Dynamoi implements INodeType {
 
 		for (let i = 0; i < items.length; i++) {
 			try {
-				const { tool, args } = buildRequest(this, resource, operation, i);
-				const listKey = LIST_KEYS[`${resource}.${operation}`];
-				const rows = listKey
-					? await listAll(this, tool, args, listKey, i)
-					: [await dynamoiTool.call(this, tool, args)];
+				const rows = await executeOperation(this, resource, operation, i);
 				returnData.push(
 					...this.helpers.constructExecutionMetaData(this.helpers.returnJsonArray(rows), {
 						itemData: { item: i },
